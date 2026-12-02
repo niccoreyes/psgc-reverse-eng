@@ -71,7 +71,7 @@ def extract_codes_and_hierarchy(data: Dict[str, Any]) -> Tuple[Set[str], Dict[st
             for prop in concept["property"]:
                 if prop.get("code") == "parent" and "valueCode" in prop:
                     parent_map[code] = prop["valueCode"]
-                elif prop.get("code") == "Geographic Level" and ("valueCode" in prop or "valueString" in prop):
+                elif prop.get("code") in ("geographicLevel", "Geographic Level") and ("valueCode" in prop or "valueString" in prop):
                     level_map[code] = prop.get("valueCode") or prop.get("valueString")
         
         # Extract from nested concepts

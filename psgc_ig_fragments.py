@@ -3,7 +3,7 @@
 PSGC IG Fragment Generator — emits FSH fragment files for ph-core.
 
 CodeSystem FSH: ^content = #fragment with hierarchical subset.
-ValueSet FSH:   illustrative flat lists (all codes also appear in CodeSystem).
+ValueSet FSH:   same version-pinned geographicLevel filter compose as the JSON ValueSets.
 
 Sampling strategy:
   1. Include ALL 18 regions
@@ -12,43 +12,30 @@ Sampling strategy:
   4. For each picked city/mun, pick 1 barangay
   5. Union with existing ph-core codes
   6. Pad each level to minimum counts: provinces >= 30, cities >= 40, barangays >= 40
+  7. Add every selected code's ancestor chain (no orphan sub-trees)
+
+All data comes from psgc_source.load_publication() (whole workbook, validated).
 """
 
 import argparse
+import sys
 import os
 import re
 from collections import defaultdict
 
-import pandas as pd
 
-from psgc_fhir_converter import (
-    read_psgc_excel,
-    derive_version_from_filename,
-    parse_geographic_hierarchy,
-)
+from psgc_fhir_converter import CODESYSTEM_URL, ROOT_DEFINITION, ROOT_DISPLAY, copyright_text
+from psgc_source import ROOT_CODE
+from psgc_source import PSGCSourceError, Publication, load_publication
+from psgc_valueset_emitter import VALUE_SET_DEFS, VALUESET_BASE
 
 VALUE_SET_NAMES = ["regions", "provinces", "cities", "barangays", "psgc"]
-VALUE_SET_TITLES = {
-    "regions": "Regions",
-    "provinces": "Provinces",
-    "cities": "Cities",
-    "barangays": "Barangays",
-    "psgc": "PSGC",
-}
-VALUE_SET_DESCRIPTIONS = {
-    "regions": "The Region codes valueset includes all region values from the Philippine Standard Geographic Codes (PSGC) published by the Philippine Statistics Authority (PSA).",
-    "provinces": "All province values from the Philippine Standard Geographic Codes (PSGC) published by the Philippine Statistics Authority (PSA).",
-    "cities": "All city, municipality, and sub-municipality values from the Philippine Standard Geographic Codes (PSGC) published by the Philippine Statistics Authority (PSA).",
-    "barangays": "The Barangay codes valueset includes all barangay values from the Philippine Standard Geographic Codes (PSGC) published by the Philippine Statistics Authority (PSA).",
-    "psgc": "All Philippine Standard Geographic Codes (PSGC) across all geographic levels.",
-}
-VALUE_SET_LEVELS = {
-    "regions": {"Reg"},
-    "provinces": {"Prov"},
-    "cities": {"City", "Mun", "SubMun"},
-    "barangays": {"Bgy"},
-    "psgc": None,
-}
+# Titles, names, descriptions and level filters are shared with the JSON
+# ValueSets so FSH and JSON never drift apart.
+VALUE_SET_TITLES = {k: v["title"] for k, v in VALUE_SET_DEFS.items()}
+VALUE_SET_FSH_NAMES = {k: v["name"] for k, v in VALUE_SET_DEFS.items()}
+VALUE_SET_DESCRIPTIONS = {k: v["description"] for k, v in VALUE_SET_DEFS.items()}
+VALUE_SET_LEVELS = {k: v["levels"] for k, v in VALUE_SET_DEFS.items()}
 
 LEVEL_MINIMUMS = {
     "Reg": 18,
@@ -62,6 +49,11 @@ LEVEL_MINIMUMS = {
 PH_CORE_DIR = os.path.join(os.path.dirname(__file__), "..", "ph-core")
 
 
+def fsh_string(text: str) -> str:
+    """Escape a value for an FSH double-quoted string."""
+    return str(text).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def extract_fsh_codes(fsh_path: str) -> set:
     codes = set()
     if not os.path.exists(fsh_path):
@@ -72,7 +64,7 @@ def extract_fsh_codes(fsh_path: str) -> set:
             m = re.match(r'^\*\s*#(\d{10})\b', line)
             if m:
                 codes.add(m.group(1))
-            m = re.match(r'^\*\s*\$PSGC#(\d{10})\b', line)
+            m = re.match(r'^\*\s*\$PSGC(?:\|[^#\s]+)?#(\d{10})\b', line)
             if m:
                 codes.add(m.group(1))
     return codes
@@ -141,11 +133,20 @@ def build_subset(geographic_data: list, ph_core_dir: str) -> tuple:
             for e in candidates[:needed]:
                 add(e)
 
+    # Ancestor closure: every selected code keeps its real parent chain so the
+    # fragment hierarchy never shows a city/barangay as a top-level concept.
+    for code in list(selected_codes):
+        parent = code_to_entity[code].get("parent_code")
+        while parent and parent in code_to_entity and parent not in selected_codes:
+            add(code_to_entity[parent])
+            parent = code_to_entity[parent].get("parent_code")
+
     subset_entities = sorted(selected.values(), key=lambda e: (e.get("parent_code") or "", e["code"]))
     return subset_entities
 
 
-def emit_codesystem_fsh(output_dir: str, version: str, subset: list):
+def emit_codesystem_fsh(output_dir: str, pub: Publication, subset: list):
+    version = pub.version
     code_to_entity = {e["code"]: e for e in subset}
     children_of = defaultdict(list)
     roots = []
@@ -153,6 +154,8 @@ def emit_codesystem_fsh(output_dir: str, version: str, subset: list):
         parent = e.get("parent_code")
         if parent and parent in code_to_entity:
             children_of[parent].append(e)
+        elif e["level"] != "Reg":
+            raise ValueError(f"FSH fragment: {e['code']} would be top-level without its parent {parent}")
         else:
             roots.append(e)
     for k in children_of:
@@ -162,88 +165,112 @@ def emit_codesystem_fsh(output_dir: str, version: str, subset: list):
     lines = [
         "CodeSystem: PSGC",
         "Id: PSGC",
-        'Title: "PSGC"',
-        'Description: "Fragment declaration of the official Philippine Standard Geographic Code (published quarterly by the Philippine Statistics Authority)."',
+        f'Title: "{fsh_string(pub.title)}"',
+        f'Description: "{fsh_string(pub.abstract or pub.title)} (Fragment: a sample of the complete CodeSystem published separately.)"',
         "* insert ShareableCodeSystem",
-        '* ^url = "https://psa.gov.ph/classification/psgc"',
+        f'* ^url = "{CODESYSTEM_URL}"',
         f'* ^version = "{version}"',
+        f'* ^date = "{pub.date}"',
+        f'* ^publisher = "{fsh_string(pub.originator)}"',
+        f'* ^copyright = "{fsh_string(copyright_text(pub))}"',
+        "* ^caseSensitive = true",
         "* ^content = #fragment",
+        "* ^hierarchyMeaning = #part-of",
         "* ^experimental = true",
+        # Same property definition as the complete CodeSystem so the
+        # filter-based ValueSets expand inside the IG as well.
+        "* ^property[0].code = #geographicLevel",
+        "* ^property[0].description = \"PSA 'Geographic Level' (Reg, Prov, City, Mun, SubMun, Bgy).\"",
+        "* ^property[0].type = #string",
+        "* ^property[1].code = #notSelectable",
+        '* ^property[1].uri = "http://hl7.org/fhir/concept-properties#notSelectable"',
+        "* ^property[1].type = #boolean",
         "",
+        # Same single grouping root as the complete CodeSystem.
+        f'* #{ROOT_CODE} "{fsh_string(ROOT_DISPLAY)}" "{fsh_string(ROOT_DEFINITION)}"',
+        "  * ^property[0].code = #notSelectable",
+        "  * ^property[0].valueBoolean = true",
     ]
 
     def emit_node(entity, indent=0):
         prefix = "  " * indent + "* #"
-        lines.append(f'{prefix}{entity["code"]} "{entity["display"]}"')
+        lines.append(f'{prefix}{entity["code"]} "{fsh_string(entity["display"])}"')
+        if entity.get("level"):
+            sub = "  " * (indent + 1) + "* "
+            lines.append(f'{sub}^property[0].code = #geographicLevel')
+            lines.append(f'{sub}^property[0].valueString = "{entity["level"]}"')
         for child in children_of.get(entity["code"], []):
             emit_node(child, indent + 1)
 
-    for root in roots:
-        emit_node(root)
+    for region in roots:
+        emit_node(region, indent=1)
 
     path = os.path.join(output_dir, "codeSystems", "psgc.fsh")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
-    count = sum(1 for l in lines if l.strip().startswith("* #"))
+    count = sum(1 for l in lines if l.strip().startswith("* #"))  # concept lines only
     print(f"  CodeSystem FSH: {count} hierarchical codes → {path}")
 
 
-def emit_valueset_fsh(name: str, output_dir: str, version: str, subset: list, levels: set | None):
+def emit_valueset_fsh(name: str, output_dir: str, pub: Publication, subset: list, levels: set | None):
+    version = pub.version
     title = VALUE_SET_TITLES[name]
     desc = VALUE_SET_DESCRIPTIONS[name]
     lines = [
-        f"ValueSet: {title}",
+        f"ValueSet: {VALUE_SET_FSH_NAMES[name]}",
         f"Id: {name}",
-        f'Title: "{title}"',
-        f'Description: "{desc}"',
+        f'Title: "{fsh_string(title)}"',
+        f'Description: "{fsh_string(desc)}"',
         "* insert ShareableValueSet",
-        f'* ^url = "https://fhir.doh.gov.ph/phcore/ValueSet/{name}"',
+        f'* ^url = "{VALUESET_BASE}{name}"',
         f'* ^version = "{version}"',
+        f'* ^date = "{pub.date}"',
+        "* ^immutable = true",
         "* ^experimental = true",
         "",
     ]
     if levels is None:
-        lines.append('* include codes from system https://psa.gov.ph/classification/psgc')
+        lines.append(f'* include codes from system $PSGC|{version}')
+        lines.append(f'* exclude $PSGC|{version}#{ROOT_CODE} "{fsh_string(ROOT_DISPLAY)}"')
     else:
-        for entity in subset:
-            if entity["level"] in levels:
-                lines.append(f'* $PSGC#{entity["code"]} "{entity["display"]}"')
+        # Intensional definition, identical to the standalone JSON compose:
+        # full membership on a terminology server, sample inside the IG.
+        for level in sorted(levels):
+            lines.append(f'* include codes from system $PSGC|{version} where geographicLevel = "{level}"')
 
     path = os.path.join(output_dir, "valueSets", f"{name}.fsh")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
 
-    count = sum(1 for l in lines if l.startswith("* $PSGC#"))
-    print(f"  ValueSet {name}: {count} codes → {path}")
+    print(f"  ValueSet {name}: {sorted(levels) if levels else 'all codes'} → {path}")
 
 
-def main():
+def areas_as_entities(pub: Publication) -> list:
+    return [{"code": a.code, "display": a.name, "level": a.level, "parent_code": a.parent} for a in pub.areas]
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description="Generate IG-fragment FSH files for ph-core")
-    parser.add_argument("--input", required=True, help="Input PSGC Excel file path")
+    parser.add_argument("--input", required=True, help="PSGC-<n>Q-<yyyy>-Publication-Datafile.xlsx")
     parser.add_argument("--output-dir", default="dist/psgc-fsh-fragments", help="Output directory")
     parser.add_argument("--ph-core-dir", default=PH_CORE_DIR, help="Path to ph-core repo")
     args = parser.parse_args()
-
-    df = read_psgc_excel(args.input)
-    version = derive_version_from_filename(args.input)
-    geographic_data = parse_geographic_hierarchy(df)
-
-    subset = build_subset(geographic_data, args.ph_core_dir)
+    try:
+        pub = load_publication(args.input)
+    except PSGCSourceError as e:
+        print(f"SOURCE CHECK FAILED: {e}", file=sys.stderr)
+        return 2
 
     from collections import Counter
-    cnt = Counter(e["level"] for e in subset)
-
-    print(f"Read {len(df)} rows, version={version}")
-    print(f"Parsed {len(geographic_data)} entities")
-    print(f"Subset: {len(subset)} codes ({dict(cnt)})")
-
-    emit_codesystem_fsh(args.output_dir, version, subset)
-
+    subset = build_subset(areas_as_entities(pub), args.ph_core_dir)
+    print(f"{pub.version}: subset {len(subset)} codes {dict(Counter(e['level'] for e in subset))}")
+    emit_codesystem_fsh(args.output_dir, pub, subset)
     for name in VALUE_SET_NAMES:
-        emit_valueset_fsh(name, args.output_dir, version, subset, VALUE_SET_LEVELS[name])
+        emit_valueset_fsh(name, args.output_dir, pub, subset, VALUE_SET_LEVELS[name])
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,654 +1,371 @@
 #!/usr/bin/env python3
 """
-PSGC to FHIR JSON CodeSystem Converter
+PSGC -> FHIR R4 CodeSystem.
 
-This script converts Philippine Standard Geographic Code (PSGC) data from Excel format
-to FHIR JSON CodeSystem format for integration with healthcare systems.
+Builds https://psa.gov.ph/classification/psgc from the PSA publication
+workbook via psgc_source.load_publication(), which reads and cross-checks the
+whole workbook (PSGC, Metadata, National Summary, Notes sheets). Nothing in
+the CodeSystem is invented: every metadata value, display, property value and
+note comes from the workbook.
+
+Usage:
+    python psgc_fhir_converter.py --input PSGC-3Q-2026-Publication-Datafile.xlsx \
+        --output dist/3Q-2026/CodeSystem-PSGC.json
 """
 
-import pandas as pd
-import json
+from __future__ import annotations
+
 import argparse
-import re
+import html
+import json
 import os
-from typing import Dict, List, Any, Optional
+import sys
+from collections import Counter
+from typing import Any, Dict, List
+
+from psgc_source import ROOT_CODE, Area, PSGCSourceError, Publication, load_publication
+
+CODESYSTEM_URL = "https://psa.gov.ph/classification/psgc"
+CODESYSTEM_ID = "PSGC"
+ALL_CODES_VALUESET_URL = "https://fhir.doh.gov.ph/phcore/ValueSet/psgc"
+# Single top concept so hierarchy browsers (Shrimp, IG viewers) show one tree.
+# Not a PSA code: it is notSelectable and excluded from every ValueSet.
+ROOT_DISPLAY = "Philippine Standard Geographic Code"
+ROOT_DEFINITION = ("The Philippines as a whole: the single top concept of the PSGC hierarchy, "
+                   "whose children are the regions. Grouping concept only, not a PSA-published "
+                   "geographic code; not selectable for data entry.")
+JURISDICTION_PH = [{"coding": [{"system": "urn:iso:std:iso:3166", "code": "PH", "display": "Philippines"}]}]
+MAINTAINER_CONTACT = {
+    "name": "PSGC FHIR conversion maintainer",
+    "telecom": [{"system": "email", "value": "admin@upmsilab.org"}],
+}
+
+# FHIR property code -> (type, description). The published column header is
+# appended to each description so the source wording is retained.
+PROPERTY_DEFS: Dict[str, tuple] = {
+    "parent": ("code", "Immediate parent area in the PSGC hierarchy (mirrors concept nesting)."),
+    # R4: a 'code'-typed property must hold a code of THIS CodeSystem (only
+    # 'parent' does), so PSA classifier values are strings.
+    "geographicLevel": ("string", "PSA 'Geographic Level'."),
+    "correspondenceCode": ("string", "PSA 'Correspondence Code' (former 9-digit PSGC)."),
+    "oldName": ("string", "PSA 'Old names'."),
+    "cityClass": ("string", "PSA 'City Class': CC = Component City, HUC = Highly Urbanized City, "
+                          "ICC = Independent Component City."),
+    "incomeClassification": ("string", "PSA income classification of the LGU."),
+    "urbanRural": ("string", "PSA urban/rural classification of the barangay: U = Urban, R = Rural."),
+    "population": ("integer", "PSA census population."),
+    "populationNote": ("string", "Qualifier or footnote attached to the population value."),
+    "psgcStatus": ("string", "PSA 'Status' column (e.g. 'Capital', 'Pob.' = poblacion)."),
+    "note": ("string", "PSA note or footnote that names this area."),
+    "notSelectable": ("boolean", "Grouping concept that is not meant to be recorded in data "
+                                 "(only the root concept 0000000000)."),
+}
+PROPERTY_URIS = {
+    "parent": "http://hl7.org/fhir/concept-properties#parent",
+    "notSelectable": "http://hl7.org/fhir/concept-properties#notSelectable",
+}
+PROPERTY_TYPES = {k: v[0] for k, v in PROPERTY_DEFS.items()}
+VALUE_KEY = {"code": "valueCode", "string": "valueString", "integer": "valueInteger",
+             "boolean": "valueBoolean"}
+# source attribute key -> FHIR property code
+ATTR_TO_PROPERTY = {
+    "correspondenceCode": "correspondenceCode",
+    "oldName": "oldName",
+    "cityClass": "cityClass",
+    "incomeClassification": "incomeClassification",
+    "urbanRural": "urbanRural",
+    "population": "population",
+    "populationNote": "populationNote",
+    "status": "psgcStatus",
+}
 
 
-def read_psgc_excel(file_path: str) -> pd.DataFrame:
-    """
-    Reads the PSGC Excel file and returns a DataFrame with the data.
-    
-    Args:
-        file_path (str): Path to the PSGC Excel file
-        
-    Returns:
-        pd.DataFrame: DataFrame containing the PSGC data
-    """
-    # Read the 'PSGC' sheet from the Excel file
-    df = pd.read_excel(
-        file_path,
-        sheet_name='PSGC'
-    )
-    
-    # Clean up the column names (remove special characters or spaces)
-    df.columns = df.columns.str.strip()
-    
-    # Return the DataFrame
-    return df
+def trim_boundary_whitespace(value: Any) -> Any:
+    """Trim leading/trailing whitespace from terminology text values."""
+    return value.strip() if isinstance(value, str) else value
 
 
-def get_parent_code(psgc_code: str, level: str) -> Optional[str]:
-    """
-    Determine the parent PSGC code based on the PSGC structure algorithmically, 
-    using the code's inherent structure to determine parent-child relationships.
-    - Positions 1-2: Region code
-    - Positions 3-5: Province code  
-    - Positions 6-7: Municipality/City subdivision code
-    - Positions 8-10: Barangay code
-    
-    Geographic hierarchy:
-    - Root: Philippine Standard Geographic Code (0000000000)
-    - Reg (Region): Child of Root
-    - Prov (Province): Child of Region
-    - City/Mun (City/Municipality): Child of Province (or Region if highly urbanized city)
-    - SubMun (Intermediate level like districts in large cities): Child of City/Municipality
-    - Bgy (Barangay): Child of City/Municipality or SubMunicipality (district)
-    
-    The function algorithmically determines parent codes based on PSGC structure,
-    with logic to identify special cases by analyzing the code pattern rather than 
-    hardcoding specific values.
-    
-    Args:
-        psgc_code (str): The 10-digit PSGC code
-        level (str): Geographic level (Reg, Prov, City, Mun, SubMun, Bgy, etc.)
-        
-    Returns:
-        Optional[str]: The parent PSGC code or None if no parent
-    """
-    # Ensure code is 10 digits with leading zeros if needed
-    code = str(psgc_code).strip().zfill(10)
-    
-    if level == 'Reg':
-        # Regions are children of the root Philippine Standard Geographic Code
-        return '0000000000'
-    elif level == 'Prov':
-        # Provinces belong to regions (first 2 digits + zeros)
-        return code[:2].ljust(10, '0')
-    elif level in ['City', 'Mun']:  # City or Municipality
-        # Calculate potential parent codes based on PSGC structure
-        province_code = code[:5].ljust(10, '0')
-        region_code = code[:2].ljust(10, '0')
-        
-        # Apply pattern-based logic to determine parent:
-        # 1. If province code equals the current code, it's a highly urbanized city (HUC) 
-        #    that reports directly to the region
-        if province_code == code:
-            return region_code
-        
-        # 2. Check if this municipality should report directly to region
-        #    based on the province component indicating special administrative status
-        province_part = code[2:5]
-        if should_report_to_region_directly(province_part):
-            return region_code
-            
-        # 3. Standard municipalities/cities belong to their provinces
-        else:
-            return province_code
-    elif level == 'SubMun':  # Sub-municipality (like districts in large cities)
-        # SubMunicipalities belong to municipalities/cities (first 5 digits + "00000")
-        return code[:5].ljust(10, '0')
-    elif level == 'Bgy':  # Barangay
-        # Barangays belong to either:
-        # 1. SubMunicipalities (districts): if positions 6-7 are not "00" (e.g. 1380601001 -> 1380601000) 
-        # 2. Cities/Municipalities: if positions 6-7 are "00" (e.g. 1380100001 -> 1380100000)
-        sixth_seventh = code[5:7]  # positions 6-7
-        
-        if sixth_seventh != "00":
-            # Barangay belongs to a sub-municipality/district (use first 7 digits + zeros)
-            return code[:7].ljust(10, '0')
-        else:
-            # Barangay belongs directly to city/municipality (use first 5 digits + zeros)
-            return code[:5].ljust(10, '0')
-    else:
-        # For other levels or unknown types, default to root
-        return '0000000000'
+# --------------------------------------------------------------------------
+# Builders
+# --------------------------------------------------------------------------
+
+def property_definitions(pub: Publication) -> List[Dict[str, Any]]:
+    used = {"parent", "geographicLevel", "notSelectable"}
+    for a in pub.areas:
+        used.update(ATTR_TO_PROPERTY[k] for k in a.attributes)
+        if a.notes:
+            used.add("note")
+    legend = "; ".join(f"{k} = {v}" for k, v in pub.level_legend.items())
+    out = []
+    for code, (ptype, desc) in PROPERTY_DEFS.items():
+        if code not in used:
+            continue
+        source_col = next((col for key, col in pub.columns.items()
+                           if ATTR_TO_PROPERTY.get(key, key) == code), None)
+        if code == "geographicLevel" and legend:
+            desc = f"{desc} Values as published (Notes legend: {legend}; City = City)."
+        elif source_col and source_col.header not in desc:
+            desc = f"{desc} Source column: '{source_col.header}'."
+        notes = notes_for_property(pub, code)
+        if notes:
+            desc = f"{desc} PSA notes: {notes}"
+        prop = {"code": code}
+        if code in PROPERTY_URIS:
+            prop["uri"] = PROPERTY_URIS[code]
+        prop["description"] = desc
+        prop["type"] = ptype
+        out.append(prop)
+    return out
 
 
-def get_parent_code_with_validation(psgc_code: str, level: str, valid_codes: set) -> Optional[str]:
-    """
-    Determine the parent PSGC code and validate that it exists in the dataset.
-    If the calculated parent code doesn't exist in the dataset, tries to find an appropriate
-    higher-level parent (e.g., region if province doesn't exist) to maintain hierarchy integrity.
-    Special exception: regions (Reg) and special geographic areas have '0000000000' as parent, 
-    which may not exist in the original dataset but is added as the root concept.
-    
-    Args:
-        psgc_code (str): The 10-digit PSGC code
-        level (str): Geographic level (Reg, Prov, City, Mun, Bgy, SubMun, Special)
-        valid_codes (set): Set of all valid PSGC codes in the dataset
-        
-    Returns:
-        Optional[str]: The parent PSGC code that exists in the dataset, or None
-    """
-    potential_parent = get_parent_code(psgc_code, level)
-    
-    # If the calculated parent exists in the dataset, use it
-    if potential_parent and (potential_parent in valid_codes or potential_parent == '0000000000'):
-        return potential_parent
-    
-    # If the calculated parent doesn't exist, implement fallback logic to find
-    # a valid parent at a higher level in the hierarchy (e.g., region instead of province)
-    code = str(psgc_code).strip().zfill(10)
-    
-    # For municipalities and cities, if the province parent doesn't exist,
-    # try the region parent as a fallback
-    if level in ['City', 'Mun']:
-        region_code = code[:2].ljust(10, '0')
-        if region_code in valid_codes or region_code == '0000000000':
-            return region_code
-    
-    # If still no valid parent found, return None
-    return None
+# FHIR property code -> keyword identifying its section title in the Notes sheet
+NOTE_SECTION_KEYWORDS = {
+    "incomeClassification": "income classification",
+    "urbanRural": "urban",
+    "population": "population",
+}
 
 
-def should_report_to_region_directly(province_part: str) -> bool:
-    """
-    Determines if a municipality should report directly to region based on the province component
-    of its PSGC code, indicating special administrative status.
-    
-    Args:
-        province_part (str): The province component of the PSGC code (positions 3-5)
-        
-    Returns:
-        bool: True if the municipality should report directly to region, False otherwise
-    """
-    # In the Philippines administrative structure, certain codes indicate 
-    # municipalities that report directly to their region:
-    # - '817' is Pateros in NCR which doesn't belong to Rizal Province
-    # - '999' is often used for special geographic areas in regions like BARMM
-    special_direct_reporting_codes = ['817', '999']
-    
-    return province_part in special_direct_reporting_codes
+def notes_for_property(pub: Publication, prop_code: str) -> str:
+    keyword = NOTE_SECTION_KEYWORDS.get(prop_code)
+    if not keyword:
+        return ""
+    for title, lines in pub.note_sections.items():
+        if keyword in title.lower():
+            return " ".join(lines)
+    return ""
 
 
-def infer_geographic_level_from_code(psgc_code: str, name: str = "") -> str:
-    """
-    Infers the geographic level from the PSGC code structure when the level is not explicitly provided.
-    This helps handle special geographic areas with NaN levels by analyzing the code pattern 
-    according to official PSGC guidelines.
-    
-    Args:
-        psgc_code (str): The 10-digit PSGC code
-        name (str): The name of the geographic entity (for additional context)
-        
-    Returns:
-        str: Inferred geographic level
-    """
-    # Ensure code is 10 digits with leading zeros
-    code = str(psgc_code).strip().zfill(10)
-    
-    # Analyze the PSGC code structure to infer geographic level based on official patterns
-    # Positions 1-2: Region code
-    # Positions 3-5: Province code
-    # Positions 6-7: Municipality/City code
-    # Positions 8-10: Barangay code
-    
-    # Extract components based on PSGC structure
-    region_code = code[:2]
-    province_component = code[2:5]  # positions 3-5
-    municipality_component = code[5:7]  # positions 6-7
-    barangay_component = code[7:]  # positions 8-10
-    
-
-    
-    # Standard PSGC code analysis based on position patterns
-    # If all digits after position 2 are 0, it's a region
-    if code[2:] == '000000000':
-        return 'Reg'
-    
-    # If digits 6-10 are 0, it's likely a province or a city (independent city)
-    elif barangay_component == '000' and municipality_component == '00':
-        if 'City' in name:
-            return 'City'
-        else:
-            return 'Prov'
-    
-    # If digits 8-10 are 0 but digits 6-7 are not, it's likely a city or municipality
-    elif barangay_component == '000' and municipality_component != '00':
-        return 'City' if 'City' in name else 'Mun'
-    
-    # If it's not all zeros after position 7, it's likely a barangay
-    elif barangay_component != '000':
-        return 'Bgy'
-    
-    # If digits 8-10 are 0 but 6-7 are not, it could be a sub-municipality
-    elif municipality_component != '00' and barangay_component == '000':
-        return 'SubMun'
-    
-    # Default fallback for unrecognized patterns
-    return 'Unknown'
-
-
-def parse_geographic_hierarchy(df: pd.DataFrame) -> List[Dict[str, Any]]:
-    """
-    Parse the geographic hierarchy from the PSGC data.
-    This function incorporates validation to ensure parent codes exist in the dataset,
-    preventing "Parent code not found" errors during FHIR server validation.
-    Special geographic areas with NaN levels are handled by inferring their level
-    based on the PSGC code structure and common patterns.
-    
-    Args:
-        df (pd.DataFrame): DataFrame with PSGC data
-        
-    Returns:
-        List[Dict[str, Any]]: List of geographic entities with hierarchy information
-    """
-    # Create a set of valid codes to validate parent codes against
-    # Ensure all codes are 10 digits with leading zeros for consistent matching
-    valid_codes = set()
-    for _, row in df.iterrows():
-        psgc_code = str(row['10-digit PSGC']).strip().zfill(10)  # Ensure 10 digits with leading zeros
-        valid_codes.add(psgc_code)
-    
-    geographic_data = []
-    
-    for _, row in df.iterrows():
-        psgc_code = str(row['10-digit PSGC']).strip().zfill(10)  # Ensure 10 digits with leading zeros
-        name = row['Name']
-        level = row['Geographic Level']
-        
-        # Handle entries with NaN geographic levels by inferring from PSGC code structure
-        if pd.isna(level):
-            level = infer_geographic_level_from_code(psgc_code, name)
-        
-        # Use validated parent calculation to ensure parent codes exist in the dataset
-        # This prevents "Parent code not found" errors during FHIR server validation
-        # If a calculated parent doesn't exist in the dataset, this returns None
-        # effectively treating the entity as a root-level entity in the hierarchy
-        parent_code = get_parent_code_with_validation(psgc_code, level, valid_codes)
-        
-        geographic_entity = {
-            'code': psgc_code,
-            'display': name,
-            'definition': f"PSGC geographic code for {name}",
-            'level': level,
-            'parent_code': parent_code
-        }
-        
-        # Add other properties if they exist
-        for col in df.columns:
-            if col not in ['10-digit PSGC', 'Name', 'Geographic Level']:
-                value = row[col]
-                if pd.notna(value) and value != '':
-                    geographic_entity[col.lower().replace(' ', '_').replace('-', '_')] = value
-        
-        geographic_data.append(geographic_entity)
-    
-    return geographic_data
-
-
-def build_hierarchy_tree(geographic_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """
-    Build a flexible hierarchical tree structure from geographic data that can handle skipped levels.
-    This function now handles missing parent codes gracefully by treating entities
-    with non-existent parents as root-level entities, and can adjust for special
-    geographic areas that might skip hierarchy levels.
-    
-    Args:
-        geographic_data: List of geographic entities with hierarchy information
-        
-    Returns:
-        List: Tree structure of concepts with nested hierarchy
-    """
-    # Create a mapping from code to entity for quick lookups
-    geo_map = {entity['code']: {**entity, 'children': []} for entity in geographic_data}
-    
-    # Create root level entities (those with no parent or parent not in the dataset)
-    roots = []
-    
-    for entity in geo_map.values():
-        parent_code = entity['parent_code']
-        if parent_code and parent_code in geo_map:
-            # Add this entity as a child to its parent (valid parent-child relationship)
-            geo_map[parent_code]['children'].append(entity)
-        else:
-            # This is a root level entity (no parent or parent doesn't exist in dataset)
-            # This handles the case where the parent code was calculated but doesn't exist in the dataset
-            # The entity is treated as a root-level entity in the hierarchy
-            roots.append(entity)
-    
-    return roots
-
-
-def convert_entity_to_fhir_concept(entity: Dict[str, Any], include_children: bool = True) -> Dict[str, Any]:
-    """
-    Convert a geographic entity to a FHIR concept structure.
-    
-    Args:
-        entity: Geographic entity to convert
-        include_children: Whether to include child concepts in the result
-        
-    Returns:
-        Dict: FHIR concept structure
-    """
-    concept = {
-        "code": entity['code'],
-        "display": entity['display'],
-        "definition": entity['definition']
-    }
-    
-    # Add properties
-    properties = []
-    
-    # Parent relationship property (matching server format)
-    if entity['parent_code']:
-        properties.append({
-            "code": "parent",
-            "valueCode": entity['parent_code']
-        })
-    
-    # Geographic level property (matching server format - using valueString instead of valueCode)
-    # Handle special cases for known special geographic areas
-    level_value = entity['level']
-    
-    properties.append({
-        "code": "Geographic Level", 
-        "valueString": level_value
-    })
-    
-    if properties:
-        concept["property"] = properties
-    
-    # Add children if they exist and we're including them
-    if include_children and 'children' in entity and entity['children']:
-        concept['concept'] = [
-            convert_entity_to_fhir_concept(child, include_children=True) 
-            for child in entity['children']
-        ]
-    
+def concept_for(area: Area, children: Dict[Any, List[Area]]) -> Dict[str, Any]:
+    concept: Dict[str, Any] = {"code": area.code, "display": area.name}
+    props: List[Dict[str, Any]] = [{"code": "parent", "valueCode": area.parent or ROOT_CODE}]
+    if area.level:
+        props.append({"code": "geographicLevel", "valueString": area.level})
+    for key, prop_code in ATTR_TO_PROPERTY.items():
+        if key in area.attributes:
+            ptype = PROPERTY_TYPES[prop_code]
+            value = area.attributes[key]
+            props.append({"code": prop_code, VALUE_KEY[ptype]: int(value) if ptype == "integer" else str(value)})
+    for note in area.notes:
+        props.append({"code": "note", "valueString": note})
+    if props:
+        concept["property"] = props
+    kids = children.get(area.code)
+    if kids:
+        concept["concept"] = [concept_for(k, children) for k in kids]
     return concept
 
 
-def derive_version_from_filename(file_path: str) -> str:
-    basename = os.path.basename(file_path)
-    match = re.match(r'PSGC-(\dQ)-(\d{4})-Publication-Datafile\.xlsx', basename)
-    if match:
-        return f"{match.group(1)}-{match.group(2)}"
-    return "unknown"
-
-
-def create_fhir_codesystem_structure(geographic_data: List[Dict[str, Any]], version: str = "1Q-2026") -> Dict[str, Any]:
-    """
-    Create the FHIR JSON CodeSystem structure from parsed geographic data.
-    
-    Args:
-        geographic_data: List of geographic entities with hierarchy information
-        
-    Returns:
-        Dict: FHIR JSON CodeSystem structure
-    """
-    # Create a mapping from code to entity for quick lookups
-    geo_map = {entity['code']: {**entity, 'children': []} for entity in geographic_data}
-    
-    # Properly rebuild the tree ensuring parent-child relationships are established
-    for entity in geo_map.values():
-        parent_code = entity.get('parent_code')
-        if parent_code and parent_code in geo_map:
-            # Add this entity as a child to its parent
-            geo_map[parent_code]['children'].append(entity)
-    
-    # Add the template root concept and find direct children of the root
-    # (typically regions that have '0000000000' as their parent)
-    regions = [entity for entity in geo_map.values() if entity.get('parent_code') == '0000000000']
-    
-    # Convert regions to FHIR concepts and add them as direct children of root
-    region_concepts = []
-    for region in regions:
-        fhir_concept = convert_entity_to_fhir_concept(region, include_children=True)
-        region_concepts.append(fhir_concept)
-    
-    # Create the root concept
-    root_concept = {
-        "code": "0000000000",
-        "display": "Philippine Standard Geographic Code",
-        "definition": "Philippine Standard Geographic Code"
+def root_concept(pub: Publication, children: Dict[Any, List[Area]]) -> Dict[str, Any]:
+    props: List[Dict[str, Any]] = [{"code": "notSelectable", "valueBoolean": True}]
+    if pub.national_population is not None:
+        props.append({"code": "population", "valueInteger": pub.national_population})
+    return {
+        "code": ROOT_CODE,
+        "display": ROOT_DISPLAY,
+        "definition": ROOT_DEFINITION,
+        "property": props,
+        "concept": [concept_for(a, children) for a in children.get(None, [])],
     }
-    
-    # Add regions as children of the root concept
-    if region_concepts:
-        root_concept["concept"] = region_concepts
-    
-    # Count the total number of concepts in the hierarchy
-    def count_concepts_in_hierarchy(concepts):
-        count = 0
-        for concept in concepts:
-            count += 1
-            if 'concept' in concept and concept['concept']:
-                count += count_concepts_in_hierarchy(concept['concept'])
-        return count
-    
-    total_concepts = 1  # Start with 1 for the root concept
-    if 'concept' in root_concept:
-        total_concepts += count_concepts_in_hierarchy(root_concept['concept'])
-    
-    fhir_structure = {
+
+
+def narrative(summary_rows: List[tuple], heading: str, intro: str) -> Dict[str, str]:
+    rows = "".join(f"<tr><td>{html.escape(str(k))}</td><td>{html.escape(str(v))}</td></tr>"
+                   for k, v in summary_rows)
+    div = (f'<div xmlns="http://www.w3.org/1999/xhtml"><p><b>{html.escape(heading)}</b></p>'
+           f"<p>{html.escape(intro)}</p><table><tbody>{rows}</tbody></table></div>")
+    return {"status": "generated", "div": div}
+
+
+def publisher_contacts(pub: Publication) -> List[Dict[str, Any]]:
+    contacts = []
+    telecom = []
+    if pub.contact_phone:
+        telecom.append({"system": "phone", "value": pub.contact_phone})
+    if pub.contact_email:
+        telecom.append({"system": "email", "value": pub.contact_email})
+    if telecom or pub.contact_org_unit:
+        c: Dict[str, Any] = {}
+        org = ", ".join(x for x in (pub.contact_org_unit, pub.originator) if x)
+        name = f"{pub.contact_name} ({org})" if pub.contact_name and org else (pub.contact_name or org)
+        if name:
+            c["name"] = name
+        if telecom:
+            c["telecom"] = telecom
+        contacts.append(c)
+    contacts.append(MAINTAINER_CONTACT)
+    return contacts
+
+
+def copyright_text(pub: Publication) -> str:
+    parts = [x if x.endswith((".", "!", "?")) else x + "." for x in (pub.use_constraints, pub.disclaimer) if x]
+    return " ".join(parts)
+
+
+def description_markdown(pub: Publication) -> str:
+    parts = [p for p in (pub.abstract, pub.process) if p]
+    if pub.progress:
+        parts.append(f"Progress: {pub.progress}.")
+    if pub.general_notes:
+        parts.append("PSA general notes:\n\n" + "\n".join(f"{i}. {n}" for i, n in enumerate(pub.general_notes, 1)))
+    return "\n\n".join(parts)
+
+
+def build_codesystem(pub: Publication) -> Dict[str, Any]:
+    children = pub.children()
+    # keep the workbook's row order (PSA presentation order) at every level
+    order = {a.code: i for i, a in enumerate(pub.areas)}
+    for v in children.values():
+        v.sort(key=lambda a: order[a.code])
+
+    levels = Counter(a.level or "(blank)" for a in pub.areas)
+    cs: Dict[str, Any] = {
         "resourceType": "CodeSystem",
-        "id": "PSGC",
-        "url": "https://psa.gov.ph/classification/psgc",
-        "version": version,
-        "name": "Psgc",
-        "title": "PSGC",
+        "id": CODESYSTEM_ID,
+        "text": narrative(
+            [("Version", pub.version), ("Publication date", pub.date),
+             ("Concepts", f"{len(pub.areas) + 1} ({len(pub.areas)} PSA codes + root {ROOT_CODE})")]
+            + [(f"Geographic Level {k}", v) for k, v in sorted(levels.items())],
+            pub.title, f"Published by {pub.originator}. Generated from the PSA publication workbook."),
+        "url": CODESYSTEM_URL,
+        "version": pub.version,
+        "name": "PSGC",
+        "title": pub.title,
         "status": "draft",
         "experimental": True,
-        "contact": [
-            {
-                "telecom": [
-                    {
-                        "system": "email",
-                        "value": "admin@upmsilab.org"
-                    }
-                ]
-            }
-        ],
-        "caseSensitive": False,
+        "date": pub.date,
+        "publisher": pub.originator,
+        "contact": publisher_contacts(pub),
+        "description": description_markdown(pub),
+        "jurisdiction": JURISDICTION_PH,
+        "copyright": copyright_text(pub),
+        "caseSensitive": True,
+        # No CodeSystem.valueSet: R4 requires it to name a ValueSet holding every
+        # code, and the all-codes ValueSet excludes the grouping root.
         "hierarchyMeaning": "part-of",
         "compositional": False,
-        "versionNeeded": True,
         "content": "complete",
-        "count": total_concepts,
-        "property": [
-            {
-                "code": "Geographic Level",
-                "type": "string"
-            }
-        ],
-        "concept": [root_concept]
+        "count": len(pub.areas) + 1,
+        "property": property_definitions(pub),
+        "concept": [root_concept(pub, children)],
     }
-    
-    return fhir_structure
+    return {k: v for k, v in cs.items() if v not in (None, "", [])}
+
+
+# --------------------------------------------------------------------------
+# Validation of the emitted resource (also used by upload scripts)
+# --------------------------------------------------------------------------
+
+def _walk(concepts, parent=None):
+    for c in concepts:
+        yield c, parent
+        yield from _walk(c.get("concept", []), c.get("code"))
 
 
 def validate_fhir_codesystem_structure(fhir_structure: Dict[str, Any]) -> bool:
-    """
-    Basic validation of the FHIR CodeSystem structure.
-    
-    Args:
-        fhir_structure: The FHIR CodeSystem structure to validate
-        
-    Returns:
-        bool: True if structure is valid, False otherwise
-    """
-    required_fields = ["resourceType", "id", "url", "version", "status", "content", "concept"]
-    
-    for field in required_fields:
+    """Structural checks on a CodeSystem dict. Prints the first problem found."""
+    for field in ("resourceType", "id", "url", "version", "status", "content", "concept"):
         if field not in fhir_structure:
             print(f"Validation error: Missing required field '{field}'")
             return False
-    
     if fhir_structure["resourceType"] != "CodeSystem":
         print("Validation error: resourceType must be 'CodeSystem'")
         return False
-    
-    if fhir_structure["status"] not in ["draft", "active", "retired", "unknown"]:
-        print("Validation error: status must be one of 'draft', 'active', 'retired', 'unknown'")
+    if fhir_structure["status"] not in ("draft", "active", "retired", "unknown"):
+        print("Validation error: invalid status")
         return False
-    
-    if fhir_structure["content"] not in ["not-present", "example", "fragment", "complete", "supplement"]:
-        print("Validation error: content must be one of the allowed values")
+    if fhir_structure["content"] not in ("not-present", "example", "fragment", "complete", "supplement"):
+        print("Validation error: invalid content")
         return False
-    
     if not isinstance(fhir_structure["concept"], list):
         print("Validation error: 'concept' field must be a list")
         return False
-    
-    # Validate some concepts
-    for i, concept in enumerate(fhir_structure["concept"]):
-        if "code" not in concept:
-            print(f"Validation error: Concept at index {i} missing required 'code' field")
+    for concept, _ in _walk(fhir_structure["concept"]):
+        if not concept.get("code") or not concept.get("display"):
+            print(f"Validation error: concept missing code/display: {concept.get('code')}")
             return False
-        
-        if "display" not in concept:
-            print(f"Validation error: Concept at index {i} missing required 'display' field")
-            return False
-    
     return True
 
 
 def validate_against_fhir_terminology_server_requirements(fhir_structure: Dict[str, Any]) -> bool:
-    """
-    Validates the FHIR CodeSystem against basic terminology server requirements.
-    
-    Args:
-        fhir_structure: The FHIR CodeSystem structure to validate
-        
-    Returns:
-        bool: True if structure meets basic terminology server requirements, False otherwise
-    """
-    # Check that required fields for terminology servers are present
-    if "url" not in fhir_structure:
-        print("Terminology server validation error: Missing required 'url' field")
+    """Terminology checks: unique codes, declared properties, parent == nesting, count."""
+    url = fhir_structure.get("url", "")
+    if not url.startswith(("http://", "https://")):
+        print(f"Terminology server validation error: invalid url {url!r}")
         return False
-    
-    # Check that URL is valid (just a basic check for http/https)
-    url = fhir_structure["url"]
-    if not (url.startswith("http://") or url.startswith("https://")):
-        print(f"Terminology server validation error: URL '{url}' is not a valid URL")
+    if not fhir_structure.get("version"):
+        print("Terminology server validation error: missing version")
         return False
-    
-    # Check that the CodeSystem has a proper version
-    if "version" not in fhir_structure or not fhir_structure["version"]:
-        print("Terminology server validation error: Missing or empty 'version' field")
+    concepts = fhir_structure.get("concept", [])
+    if any(c.get("concept") for c in concepts) and "hierarchyMeaning" not in fhir_structure:
+        print("Terminology server validation error: nested concepts without hierarchyMeaning")
         return False
-    
-    # Check that hierarchyMeaning is defined if there are nested concepts
-    has_nested_concepts = any('concept' in c and c['concept'] for c in fhir_structure.get('concept', []))
-    if has_nested_concepts and "hierarchyMeaning" not in fhir_structure:
-        print("Terminology server validation error: Missing 'hierarchyMeaning' for nested concepts")
-        return False
-    
-    # Check that if properties are defined, they follow FHIR structure
-    if "property" in fhir_structure:
-        for prop in fhir_structure["property"]:
-            if "code" not in prop:
-                print("Terminology server validation error: Property missing 'code' field")
+    declared = {}
+    for p in fhir_structure.get("property", []):
+        if "code" not in p or "type" not in p:
+            print("Terminology server validation error: property missing code/type")
+            return False
+        declared[p["code"]] = p["type"]
+    seen = set()
+    parent_declared = "parent" in declared
+    for concept, parent in _walk(concepts):
+        if parent_declared and parent and not any(
+                p["code"] == "parent" for p in concept.get("property", [])):
+            print(f"Terminology server validation error: {concept['code']} lacks parent property")
+            return False
+        code = concept["code"]
+        if code in seen:
+            print(f"Terminology server validation error: duplicate code {code}")
+            return False
+        seen.add(code)
+        for p in concept.get("property", []):
+            if p["code"] not in declared:
+                print(f"Terminology server validation error: undeclared property {p['code']!r} on {code}")
                 return False
-            if "type" not in prop:
-                print("Terminology server validation error: Property missing 'type' field")
+            expected_key = VALUE_KEY.get(declared[p["code"]])
+            value_keys = [k for k in p if k.startswith("value")]
+            if expected_key and value_keys != [expected_key]:
+                print(f"Terminology server validation error: {code} property {p['code']!r} uses "
+                      f"{value_keys}, declared type needs {expected_key}")
                 return False
-    
-    # Validate that all concept codes are unique within the CodeSystem
-    def collect_codes(concepts, codes_list):
-        for concept in concepts:
-            if "code" in concept:
-                codes_list.append(concept["code"])
-            if "concept" in concept and concept["concept"]:
-                collect_codes(concept["concept"], codes_list)
-    
-    all_codes = []
-    collect_codes(fhir_structure.get("concept", []), all_codes)
-    if len(all_codes) != len(set(all_codes)):
-        print("Terminology server validation error: Duplicate concept codes found")
+            if p["code"] == "parent" and p.get("valueCode") != parent:
+                print(f"Terminology server validation error: {code} parent property "
+                      f"{p.get('valueCode')} != nesting parent {parent}")
+                return False
+    if "count" in fhir_structure and fhir_structure["count"] != len(seen):
+        print(f"Terminology server validation error: count {fhir_structure['count']} != {len(seen)} concepts")
         return False
-    
     return True
 
 
-def validate_parent_child_relationships(geographic_data: List[Dict[str, Any]]) -> List[str]:
-    """
-    Validates parent-child relationships in geographic data to ensure all parent codes exist.
-    
-    Args:
-        geographic_data: List of geographic entities with hierarchy information
-        
-    Returns:
-        List[str]: List of error messages for any invalid relationships found
-    """
-    errors = []
-    # Create a set of all valid codes for quick lookup
-    valid_codes = {entity['code'] for entity in geographic_data}
-    
-    for entity in geographic_data:
-        entity_code = entity['code']
-        parent_code = entity.get('parent_code')
-        
-        if parent_code:
-            if parent_code not in valid_codes:
-                errors.append(f"Entity {entity_code} has parent code {parent_code} that does not exist in dataset")
-    
-    return errors
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
 
-
-def main():
-    """Main function to run the PSGC to FHIR converter."""
-    parser = argparse.ArgumentParser(description='Convert PSGC Excel data to FHIR JSON CodeSystem format')
-    parser.add_argument('--input', required=True, help='Input Excel file path')
-    parser.add_argument('--output', required=True, help='Output JSON file path')
-    
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Convert a PSA PSGC publication workbook to a FHIR CodeSystem")
+    parser.add_argument("--input", required=True, help="PSGC-<n>Q-<yyyy>-Publication-Datafile.xlsx")
+    parser.add_argument("--output", required=True, help="Output CodeSystem JSON path")
     args = parser.parse_args()
-    
-    # Create output directory if it doesn't exist
-    output_dir = os.path.dirname(args.output)
-    if output_dir:
-        os.makedirs(output_dir, exist_ok=True)
-    
-    # Read the PSGC Excel file
-    df = read_psgc_excel(args.input)
-    version = derive_version_from_filename(args.input)
-    
-    print(f"Successfully read PSGC data with {len(df)} entries")
-    print(f"Derived version from filename: {version}")
-    print(f"Columns: {list(df.columns)}")
-    
-    # Parse the geographic hierarchy
-    geographic_hierarchy = parse_geographic_hierarchy(df)
-    
-    print(f"Parsed geographic hierarchy with {len(geographic_hierarchy)} entries")
-    
-    # Create FHIR CodeSystem structure
-    fhir_codesystem = create_fhir_codesystem_structure(geographic_hierarchy, version)
-    
-    # Validate the structure
-    is_valid_basic = validate_fhir_codesystem_structure(fhir_codesystem)
-    if not is_valid_basic:
-        print("FHIR CodeSystem basic structure validation failed")
-        return 1  # Exit with error code
 
-    # Validate against terminology server requirements
-    is_valid_terminology = validate_against_fhir_terminology_server_requirements(fhir_codesystem)
-    if not is_valid_terminology:
-        print("FHIR CodeSystem terminology server validation failed")
-        return 1  # Exit with error code
+    try:
+        pub = load_publication(args.input)
+    except PSGCSourceError as e:
+        print(f"SOURCE CHECK FAILED: {e}", file=sys.stderr)
+        return 2
 
-    print("FHIR CodeSystem structure validation passed")
-    print("FHIR CodeSystem terminology server validation passed")
-    
-    # Write to output file
-    with open(args.output, 'w', encoding='utf-8') as f:
-        json.dump(fhir_codesystem, f, indent=2, ensure_ascii=False)
-    
-    print(f"FHIR JSON CodeSystem structure created and saved to {args.output}")
+    cs = build_codesystem(pub)
+    if not (validate_fhir_codesystem_structure(cs) and validate_against_fhir_terminology_server_requirements(cs)):
+        return 1
+
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(cs, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"{pub.version} ({pub.date}): {cs['count']} concepts, "
+          f"{len(cs['property'])} properties -> {args.output}")
     return 0
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

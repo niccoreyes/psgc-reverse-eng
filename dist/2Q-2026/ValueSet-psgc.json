@@ -1,0 +1,50 @@
+{
+  "resourceType": "ValueSet",
+  "id": "psgc",
+  "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>PSGC (All Codes)</b></p><p>Every code of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA), across all geographic levels, including province-equivalent codes that PSA publishes without a Geographic Level.</p><table><tbody><tr><td>PSGC version</td><td>2Q-2026</td></tr><tr><td>Publication date</td><td>2026-06-30</td></tr><tr><td>Geographic Level(s)</td><td>all</td></tr><tr><td>Codes</td><td>43768</td></tr></tbody></table></div>"
+  },
+  "url": "https://fhir.doh.gov.ph/phcore/ValueSet/psgc",
+  "version": "2Q-2026",
+  "name": "PSGCAllCodes",
+  "title": "PSGC (All Codes)",
+  "status": "draft",
+  "experimental": true,
+  "date": "2026-06-30",
+  "publisher": "UP Manila National TeleHealth Center",
+  "description": "Every code of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA), across all geographic levels, including province-equivalent codes that PSA publishes without a Geographic Level.",
+  "jurisdiction": [
+    {
+      "coding": [
+        {
+          "system": "urn:iso:std:iso:3166",
+          "code": "PH",
+          "display": "Philippines"
+        }
+      ]
+    }
+  ],
+  "immutable": true,
+  "copyright": "Acknowledgement of the Philippine Statistics Authority (PSA) as the source. The PSGC is being distributed without warranty of any kind, either expressed or implied. The responsibility for the interpretation and use of the PSGC lies with the user. In no event shall the Philippine Statistics Authority be liable for damages arising from its use.",
+  "compose": {
+    "include": [
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "version": "2Q-2026"
+      }
+    ],
+    "exclude": [
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "version": "2Q-2026",
+        "concept": [
+          {
+            "code": "0000000000",
+            "display": "Philippine Standard Geographic Code"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,356 +1,471 @@
 {
   "resourceType": "ValueSet",
   "id": "provinces",
+  "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Provinces</b></p><p>All province codes (Geographic Level &#x27;Prov&#x27;) of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA).</p><table><tbody><tr><td>PSGC version</td><td>1Q-2026</td></tr><tr><td>Publication date</td><td>2026-03-31</td></tr><tr><td>Geographic Level(s)</td><td>Prov</td></tr><tr><td>Codes</td><td>82</td></tr></tbody></table></div>"
+  },
   "url": "https://fhir.doh.gov.ph/phcore/ValueSet/provinces",
   "version": "1Q-2026",
   "name": "Provinces",
   "title": "Provinces",
   "status": "draft",
   "experimental": true,
-  "description": "All province values from the Philippine Standard Geographic Codes (PSGC) published by the Philippine Statistics Authority (PSA).",
+  "date": "2026-03-31",
+  "publisher": "UP Manila National TeleHealth Center",
+  "description": "All province codes (Geographic Level 'Prov') of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA).",
+  "jurisdiction": [
+    {
+      "coding": [
+        {
+          "system": "urn:iso:std:iso:3166",
+          "code": "PH",
+          "display": "Philippines"
+        }
+      ]
+    }
+  ],
+  "immutable": true,
+  "copyright": "Acknowledgement of the Philippine Statistics Authority (PSA) as the source. The PSGC is being distributed without warranty of any kind, either expressed or implied. The responsibility for the interpretation and use of the PSGC lies with the user. In no event shall the Philippine Statistics Authority be liable for damages arising from its use.",
   "compose": {
     "include": [
       {
         "system": "https://psa.gov.ph/classification/psgc",
         "version": "1Q-2026",
-        "concept": [
-          {
-            "code": "0102800000",
-            "display": "Ilocos Norte"
-          },
-          {
-            "code": "0102900000",
-            "display": "Ilocos Sur"
-          },
-          {
-            "code": "0103300000",
-            "display": "La Union"
-          },
-          {
-            "code": "0105500000",
-            "display": "Pangasinan"
-          },
-          {
-            "code": "0200900000",
-            "display": "Batanes"
-          },
-          {
-            "code": "0201500000",
-            "display": "Cagayan"
-          },
-          {
-            "code": "0203100000",
-            "display": "Isabela"
-          },
-          {
-            "code": "0205000000",
-            "display": "Nueva Vizcaya"
-          },
-          {
-            "code": "0205700000",
-            "display": "Quirino"
-          },
-          {
-            "code": "0300800000",
-            "display": "Bataan"
-          },
-          {
-            "code": "0301400000",
-            "display": "Bulacan"
-          },
-          {
-            "code": "0304900000",
-            "display": "Nueva Ecija"
-          },
-          {
-            "code": "0305400000",
-            "display": "Pampanga"
-          },
-          {
-            "code": "0306900000",
-            "display": "Tarlac"
-          },
-          {
-            "code": "0307100000",
-            "display": "Zambales"
-          },
-          {
-            "code": "0307700000",
-            "display": "Aurora"
-          },
-          {
-            "code": "0401000000",
-            "display": "Batangas"
-          },
-          {
-            "code": "0402100000",
-            "display": "Cavite"
-          },
-          {
-            "code": "0403400000",
-            "display": "Laguna"
-          },
-          {
-            "code": "0405600000",
-            "display": "Quezon"
-          },
-          {
-            "code": "0405800000",
-            "display": "Rizal"
-          },
-          {
-            "code": "0500500000",
-            "display": "Albay"
-          },
-          {
-            "code": "0501600000",
-            "display": "Camarines Norte"
-          },
-          {
-            "code": "0501700000",
-            "display": "Camarines Sur"
-          },
-          {
-            "code": "0502000000",
-            "display": "Catanduanes"
-          },
-          {
-            "code": "0504100000",
-            "display": "Masbate"
-          },
-          {
-            "code": "0506200000",
-            "display": "Sorsogon"
-          },
-          {
-            "code": "0600400000",
-            "display": "Aklan"
-          },
-          {
-            "code": "0600600000",
-            "display": "Antique"
-          },
-          {
-            "code": "0601900000",
-            "display": "Capiz"
-          },
-          {
-            "code": "0603000000",
-            "display": "Iloilo"
-          },
-          {
-            "code": "0607900000",
-            "display": "Guimaras"
-          },
-          {
-            "code": "0701200000",
-            "display": "Bohol"
-          },
-          {
-            "code": "0702200000",
-            "display": "Cebu"
-          },
-          {
-            "code": "0802600000",
-            "display": "Eastern Samar"
-          },
-          {
-            "code": "0803700000",
-            "display": "Leyte"
-          },
-          {
-            "code": "0804800000",
-            "display": "Northern Samar"
-          },
-          {
-            "code": "0806000000",
-            "display": "Samar"
-          },
-          {
-            "code": "0806400000",
-            "display": "Southern Leyte"
-          },
-          {
-            "code": "0807800000",
-            "display": "Biliran"
-          },
-          {
-            "code": "0906600000",
-            "display": "Sulu"
-          },
-          {
-            "code": "0907200000",
-            "display": "Zamboanga del Norte"
-          },
-          {
-            "code": "0907300000",
-            "display": "Zamboanga del Sur"
-          },
-          {
-            "code": "0908300000",
-            "display": "Zamboanga Sibugay"
-          },
-          {
-            "code": "0990100000",
-            "display": "City of Isabela (Not a Province)"
-          },
-          {
-            "code": "1001300000",
-            "display": "Bukidnon"
-          },
-          {
-            "code": "1001800000",
-            "display": "Camiguin"
-          },
-          {
-            "code": "1003500000",
-            "display": "Lanao del Norte"
-          },
-          {
-            "code": "1004200000",
-            "display": "Misamis Occidental"
-          },
-          {
-            "code": "1004300000",
-            "display": "Misamis Oriental"
-          },
-          {
-            "code": "1102300000",
-            "display": "Davao del Norte"
-          },
-          {
-            "code": "1102400000",
-            "display": "Davao del Sur"
-          },
-          {
-            "code": "1102500000",
-            "display": "Davao Oriental"
-          },
-          {
-            "code": "1108200000",
-            "display": "Davao de Oro"
-          },
-          {
-            "code": "1108600000",
-            "display": "Davao Occidental"
-          },
-          {
-            "code": "1204700000",
-            "display": "Cotabato"
-          },
-          {
-            "code": "1206300000",
-            "display": "South Cotabato"
-          },
-          {
-            "code": "1206500000",
-            "display": "Sultan Kudarat"
-          },
-          {
-            "code": "1208000000",
-            "display": "Sarangani"
-          },
-          {
-            "code": "1400100000",
-            "display": "Abra"
-          },
-          {
-            "code": "1401100000",
-            "display": "Benguet"
-          },
-          {
-            "code": "1402700000",
-            "display": "Ifugao"
-          },
-          {
-            "code": "1403200000",
-            "display": "Kalinga"
-          },
-          {
-            "code": "1404400000",
-            "display": "Mountain Province"
-          },
-          {
-            "code": "1408100000",
-            "display": "Apayao"
-          },
-          {
-            "code": "1600200000",
-            "display": "Agusan del Norte"
-          },
-          {
-            "code": "1600300000",
-            "display": "Agusan del Sur"
-          },
-          {
-            "code": "1606700000",
-            "display": "Surigao del Norte"
-          },
-          {
-            "code": "1606800000",
-            "display": "Surigao del Sur"
-          },
-          {
-            "code": "1608500000",
-            "display": "Dinagat Islands"
-          },
-          {
-            "code": "1704000000",
-            "display": "Marinduque"
-          },
-          {
-            "code": "1705100000",
-            "display": "Occidental Mindoro"
-          },
-          {
-            "code": "1705200000",
-            "display": "Oriental Mindoro"
-          },
-          {
-            "code": "1705300000",
-            "display": "Palawan"
-          },
-          {
-            "code": "1705900000",
-            "display": "Romblon"
-          },
-          {
-            "code": "1804500000",
-            "display": "Negros Occidental"
-          },
-          {
-            "code": "1804600000",
-            "display": "Negros Oriental"
-          },
-          {
-            "code": "1806100000",
-            "display": "Siquijor"
-          },
-          {
-            "code": "1900700000",
-            "display": "Basilan"
-          },
-          {
-            "code": "1903600000",
-            "display": "Lanao del Sur"
-          },
-          {
-            "code": "1907000000",
-            "display": "Tawi-Tawi"
-          },
-          {
-            "code": "1908700000",
-            "display": "Maguindanao del Norte"
-          },
-          {
-            "code": "1908800000",
-            "display": "Maguindanao del Sur"
-          },
-          {
-            "code": "1999900000",
-            "display": "Special Geographic Area"
+        "filter": [
+          {
+            "property": "geographicLevel",
+            "op": "=",
+            "value": "Prov"
           }
         ]
+      }
+    ]
+  },
+  "expansion": {
+    "identifier": "urn:uuid:2c15e430-8c03-5c99-8f15-7698a7e9a7e0",
+    "timestamp": "2026-03-31T00:00:00+08:00",
+    "total": 82,
+    "parameter": [
+      {
+        "name": "used-codesystem",
+        "valueUri": "https://psa.gov.ph/classification/psgc|1Q-2026"
+      },
+      {
+        "name": "version",
+        "valueUri": "https://psa.gov.ph/classification/psgc|1Q-2026"
+      }
+    ],
+    "contains": [
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0102800000",
+        "display": "Ilocos Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0102900000",
+        "display": "Ilocos Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0103300000",
+        "display": "La Union"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0105500000",
+        "display": "Pangasinan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0200900000",
+        "display": "Batanes"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0201500000",
+        "display": "Cagayan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0203100000",
+        "display": "Isabela"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0205000000",
+        "display": "Nueva Vizcaya"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0205700000",
+        "display": "Quirino"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0300800000",
+        "display": "Bataan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0301400000",
+        "display": "Bulacan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0304900000",
+        "display": "Nueva Ecija"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0305400000",
+        "display": "Pampanga"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0306900000",
+        "display": "Tarlac"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0307100000",
+        "display": "Zambales"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0307700000",
+        "display": "Aurora"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0401000000",
+        "display": "Batangas"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0402100000",
+        "display": "Cavite"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0403400000",
+        "display": "Laguna"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0405600000",
+        "display": "Quezon"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0405800000",
+        "display": "Rizal"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0500500000",
+        "display": "Albay"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0501600000",
+        "display": "Camarines Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0501700000",
+        "display": "Camarines Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0502000000",
+        "display": "Catanduanes"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0504100000",
+        "display": "Masbate"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0506200000",
+        "display": "Sorsogon"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0600400000",
+        "display": "Aklan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0600600000",
+        "display": "Antique"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0601900000",
+        "display": "Capiz"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0603000000",
+        "display": "Iloilo"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0607900000",
+        "display": "Guimaras"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0701200000",
+        "display": "Bohol"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0702200000",
+        "display": "Cebu"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0802600000",
+        "display": "Eastern Samar"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0803700000",
+        "display": "Leyte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0804800000",
+        "display": "Northern Samar"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0806000000",
+        "display": "Samar"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0806400000",
+        "display": "Southern Leyte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0807800000",
+        "display": "Biliran"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0906600000",
+        "display": "Sulu"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0907200000",
+        "display": "Zamboanga del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0907300000",
+        "display": "Zamboanga del Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0908300000",
+        "display": "Zamboanga Sibugay"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1001300000",
+        "display": "Bukidnon"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1001800000",
+        "display": "Camiguin"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1003500000",
+        "display": "Lanao del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1004200000",
+        "display": "Misamis Occidental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1004300000",
+        "display": "Misamis Oriental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1102300000",
+        "display": "Davao del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1102400000",
+        "display": "Davao del Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1102500000",
+        "display": "Davao Oriental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1108200000",
+        "display": "Davao de Oro"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1108600000",
+        "display": "Davao Occidental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1204700000",
+        "display": "Cotabato"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1206300000",
+        "display": "South Cotabato"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1206500000",
+        "display": "Sultan Kudarat"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1208000000",
+        "display": "Sarangani"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1400100000",
+        "display": "Abra"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1401100000",
+        "display": "Benguet"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1402700000",
+        "display": "Ifugao"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1403200000",
+        "display": "Kalinga"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1404400000",
+        "display": "Mountain Province"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1408100000",
+        "display": "Apayao"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1600200000",
+        "display": "Agusan del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1600300000",
+        "display": "Agusan del Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1606700000",
+        "display": "Surigao del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1606800000",
+        "display": "Surigao del Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1608500000",
+        "display": "Dinagat Islands"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1704000000",
+        "display": "Marinduque"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1705100000",
+        "display": "Occidental Mindoro"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1705200000",
+        "display": "Oriental Mindoro"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1705300000",
+        "display": "Palawan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1705900000",
+        "display": "Romblon"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1804500000",
+        "display": "Negros Occidental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1804600000",
+        "display": "Negros Oriental"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1806100000",
+        "display": "Siquijor"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1900700000",
+        "display": "Basilan"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1903600000",
+        "display": "Lanao del Sur"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1907000000",
+        "display": "Tawi-Tawi"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1908700000",
+        "display": "Maguindanao del Norte"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1908800000",
+        "display": "Maguindanao del Sur"
       }
     ]
   }

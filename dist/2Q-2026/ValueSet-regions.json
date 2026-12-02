@@ -1,0 +1,152 @@
+{
+  "resourceType": "ValueSet",
+  "id": "regions",
+  "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Regions</b></p><p>All region codes (Geographic Level &#x27;Reg&#x27;) of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA).</p><table><tbody><tr><td>PSGC version</td><td>2Q-2026</td></tr><tr><td>Publication date</td><td>2026-06-30</td></tr><tr><td>Geographic Level(s)</td><td>Reg</td></tr><tr><td>Codes</td><td>18</td></tr></tbody></table></div>"
+  },
+  "url": "https://fhir.doh.gov.ph/phcore/ValueSet/regions",
+  "version": "2Q-2026",
+  "name": "Regions",
+  "title": "Regions",
+  "status": "draft",
+  "experimental": true,
+  "date": "2026-06-30",
+  "publisher": "UP Manila National TeleHealth Center",
+  "description": "All region codes (Geographic Level 'Reg') of the Philippine Standard Geographic Code (PSGC) published by the Philippine Statistics Authority (PSA).",
+  "jurisdiction": [
+    {
+      "coding": [
+        {
+          "system": "urn:iso:std:iso:3166",
+          "code": "PH",
+          "display": "Philippines"
+        }
+      ]
+    }
+  ],
+  "immutable": true,
+  "copyright": "Acknowledgement of the Philippine Statistics Authority (PSA) as the source. The PSGC is being distributed without warranty of any kind, either expressed or implied. The responsibility for the interpretation and use of the PSGC lies with the user. In no event shall the Philippine Statistics Authority be liable for damages arising from its use.",
+  "compose": {
+    "include": [
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "version": "2Q-2026",
+        "filter": [
+          {
+            "property": "geographicLevel",
+            "op": "=",
+            "value": "Reg"
+          }
+        ]
+      }
+    ]
+  },
+  "expansion": {
+    "identifier": "urn:uuid:a2e981aa-2cf3-5218-a27e-ef96943ef475",
+    "timestamp": "2026-06-30T00:00:00+08:00",
+    "total": 18,
+    "parameter": [
+      {
+        "name": "used-codesystem",
+        "valueUri": "https://psa.gov.ph/classification/psgc|2Q-2026"
+      },
+      {
+        "name": "version",
+        "valueUri": "https://psa.gov.ph/classification/psgc|2Q-2026"
+      }
+    ],
+    "contains": [
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0100000000",
+        "display": "Region I (Ilocos Region)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0200000000",
+        "display": "Region II (Cagayan Valley)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0300000000",
+        "display": "Region III (Central Luzon)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0400000000",
+        "display": "Region IV-A (CALABARZON)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0500000000",
+        "display": "Region V (Bicol Region)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0600000000",
+        "display": "Region VI (Western Visayas)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0700000000",
+        "display": "Region VII (Central Visayas)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0800000000",
+        "display": "Region VIII (Eastern Visayas)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "0900000000",
+        "display": "Region IX (Zamboanga Peninsula)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1000000000",
+        "display": "Region X (Northern Mindanao)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1100000000",
+        "display": "Region XI (Davao Region)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1200000000",
+        "display": "Region XII (SOCCSKSARGEN)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1300000000",
+        "display": "National Capital Region (NCR)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1400000000",
+        "display": "Cordillera Administrative Region (CAR)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1600000000",
+        "display": "Region XIII (Caraga)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1700000000",
+        "display": "MIMAROPA Region"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1800000000",
+        "display": "Negros Island Region (NIR)"
+      },
+      {
+        "system": "https://psa.gov.ph/classification/psgc",
+        "code": "1900000000",
+        "display": "Bangsamoro Autonomous Region In Muslim Mindanao (BARMM)"
+      }
+    ]
+  }
+}
